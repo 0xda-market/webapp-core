@@ -22,7 +22,9 @@ const COPY = Object.freeze({
     copyEquity: "Equity", copyFees: "Fees", costDrag: "Lost to costs", withoutCosts: "without costs",
     copyWins: "Winning copies", drawdown: "Max drawdown", rejected: "rejected",
     copyModel: "Optimistic baseline using the leader's prices without signal delay; not achievable copy execution. No leverage; includes fees and slippage. Paper only.",
-    copyModelQuotes: "Historical market quotes after the leader signal and follower delay; no leverage, with fees and slippage. Paper only."
+    copyModelQuotes: "Historical market quotes after the leader signal and follower delay; no leverage, with fees and slippage. Paper only.",
+    trades: "Copied trades", long: "Long", short: "Short", tradeEntry: "Entry", tradeExit: "Exit",
+    leaderPrice: "leader", liquidated: "liquidated"
   }),
   uk: Object.freeze({
     title: "Трейдинг", description: "Симуляція · без реальних ордерів",
@@ -44,7 +46,9 @@ const COPY = Object.freeze({
     copyEquity: "Капітал", copyFees: "Комісії", costDrag: "Втрачено на витратах", withoutCosts: "без витрат",
     copyWins: "Прибуткових копій", drawdown: "Макс. просідання", rejected: "відхилено",
     copyModel: "Оптимістична оцінка за цінами лідера без затримки сигналу: не є реально досяжною ціною копіювання. Без плеча, з комісією та прослизанням; лише симуляція.",
-    copyModelQuotes: "Історичні ринкові котирування після сигналу лідера та затримки копіювання. Без плеча, з комісією та прослизанням; лише симуляція."
+    copyModelQuotes: "Історичні ринкові котирування після сигналу лідера та затримки копіювання. Без плеча, з комісією та прослизанням; лише симуляція.",
+    trades: "Скопійовані угоди", long: "Лонг", short: "Шорт", tradeEntry: "Вхід", tradeExit: "Вихід",
+    leaderPrice: "лідер", liquidated: "ліквідовано"
   })
 });
 export function parseReplayEvents(jsonl) {
@@ -110,6 +114,25 @@ export function formatAmount(amount) {
   return value === null ? "—" : value;
 }
 
+// Price rounded half away from zero to at most 8 decimals (the precision Trading Lab reports), trailing zeros trimmed.
+export function formatPrice(price) {
+  const value = roundDecimal(price, 8);
+  return value === null ? "—" : value;
+}
+
+// "-1.2" -> "−1.2", "3" -> "+3"; zero stays unsigned.
+function formatSigned(amount) {
+  const value = formatAmount(amount);
+  if (value === "—" || value === "0") return value;
+  return value.startsWith("-") ? `−${value.slice(1)}` : `+${value}`;
+}
+
+// "2026-11-27T10:15:03.123Z" -> "2026-11-27 10:15 UTC"; anything else is shown as unknown, never guessed.
+function formatMoment(iso) {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(iso ?? ""));
+  return match ? `${match[1]} ${match[2]} UTC` : "—";
+}
+
 export function formatDays(count, locale = "en_US") {
   const t = COPY[String(locale).toLowerCase().startsWith("uk") ? "uk" : "en"];
   const form = new Intl.PluralRules(t === COPY.uk ? "uk" : "en").select(count);
@@ -151,6 +174,38 @@ export function copySummary(report, t) {
   return lines;
 }
 
+// One row per copied trade, in the order Trading Lab settled them. Follower prices are the
+// simulated fills (after delay and slippage); the leader's own prices are shown next to them.
+export function copyTrades(report, t) {
+  const trades = Array.isArray(report?.trades) ? report.trades : [];
+  return trades.map((trade) => ({
+    title: `${String(trade?.instrument || "—")} · ${trade?.side === "short" ? t.short : t.long}`,
+    entry: `${t.tradeEntry}: ${formatMoment(trade?.entry_at)} · ${formatPrice(trade?.entry)} (${t.leaderPrice}: ${formatPrice(trade?.leader_entry)})`,
+    exit: `${t.tradeExit}: ${formatMoment(trade?.exit_at)} · ${formatPrice(trade?.exit)} (${t.leaderPrice}: ${formatPrice(trade?.leader_exit)})`,
+    pnl: `PnL: ${formatSigned(trade?.pnl)} USDT${trade?.liquidated === true ? ` · ${t.liquidated}` : ""}`,
+    result: trade?.liquidated === true || String(trade?.pnl ?? "").startsWith("-") ? "loss" : "gain"
+  }));
+}
+
+function tradeDetails(document, report, t) {
+  const rows = copyTrades(report, t);
+  if (!rows.length) return null;
+  const details = element(document, "details", null, "trading-trades");
+  const list = element(document, "ol", null, "trading-trade-list");
+  for (const row of rows) {
+    const item = element(document, "li", null, "trading-trade");
+    item.append(
+      element(document, "strong", row.title),
+      element(document, "p", row.entry),
+      element(document, "p", row.exit),
+      element(document, "p", row.pnl, `trading-trade-pnl is-${row.result}`)
+    );
+    list.append(item);
+  }
+  details.append(element(document, "summary", `${t.trades} (${rows.length})`), list);
+  return details;
+}
+
 function copyControl(document, transport, t, trader, copyOptions) {
   const box = element(document, "div", null, "trading-copy");
   const button = element(document, "button", t.copy, "trading-copy-action");
@@ -167,7 +222,11 @@ function copyControl(document, transport, t, trader, copyOptions) {
     try {
       const report = await transport.copyTrading({ uniqueCode: trader.unique_code, options: copyOptions() });
       if (report?.pricing !== "quotes") throw new Error(t.quoteError);
-      output.replaceChildren(...copySummary(report, t).map((line) => element(document, "p", line)));
+      const nodes = copySummary(report, t).map((line) => element(document, "p", line));
+      const trades = tradeDetails(document, report, t);
+      // The model note stays the last paragraph; the trade list sits right before it.
+      if (trades) nodes.splice(nodes.length - 1, 0, trades);
+      output.replaceChildren(...nodes);
     } catch (error) {
       output.replaceChildren(element(document, "p", String(error?.message || error)));
     } finally {
