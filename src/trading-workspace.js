@@ -145,35 +145,6 @@ function capacityText(trader, t) {
   return t.capacityUnknown;
 }
 
-// Renders a paper copy of one lead trader's real closed positions (trading-lab CopyReplay).
-export function copySummary(report, t) {
-  const day = (value) => String(value || "—").slice(0, 10);
-  const quotes = report?.pricing === "quotes";
-  const lines = [
-    `${t.copyPeriod}: ${day(report?.period?.from)} — ${day(report?.period?.to)} · ${t.copied} ${report?.copied ?? "—"} ${t.of} ${report?.positions ?? "—"}`,
-    `${t.copyEquity}: ${formatAmount(report?.equity)} USDT (${formatPercent(report?.return)}) · PnL ${formatAmount(report?.net_pnl)}`,
-    `${t.copyFees}: ${formatAmount(report?.fees)} · ${t.costDrag}: ${formatAmount(report?.cost_drag)} (${t.withoutCosts}: ${formatAmount(report?.baseline_pnl)})`,
-    `${t.copyWins}: ${formatPercent(report?.win_rate).replace("+", "")} · ${t.drawdown}: ${formatPercent(report?.max_drawdown).replace("+", "")}`
-  ];
-  if (quotes && t.quoteDrag) {
-    lines[2] = `${t.copyFees}: ${formatAmount(report.fees)} USDT · ${t.quoteDrag}: ${formatAmount(report.cost_drag)} USDT (${t.leaderBaseline}: ${formatAmount(report.baseline_pnl)} USDT)`;
-  }
-  if (Number(report?.rejected) > 0) {
-    const reasons = Object.entries(t.reasons || {})
-      .filter(([key]) => report.rejections?.[key] > 0)
-      .map(([key, label]) => `${label}: ${report.rejections[key]}`);
-    lines.push([`${report.rejected} ${t.rejected}`, ...reasons].join(" · "));
-  }
-  if (quotes && t.delay && Number.isInteger(report.follower_delay_seconds)) {
-    const locale = t === COPY.uk ? "uk" : "en";
-    const seconds = new Intl.NumberFormat(locale, { style: "unit", unit: "second" }).format(report.follower_delay_seconds);
-    lines.push(`${t.delay}: ${seconds}`);
-  }
-  if (quotes && report.copied === 0 && t.noCopies) lines.unshift(t.noCopies);
-  lines.push(quotes ? (t.copyModelQuotes || t.copyModel) : t.copyModel);
-  return lines;
-}
-
 // One row per copied trade, in the order Trading Lab settled them. Follower prices are the
 // simulated fills (after delay and slippage); the leader's own prices are shown next to them.
 export function copyTrades(report, t) {
@@ -204,6 +175,35 @@ function tradeDetails(document, report, t) {
   }
   details.append(element(document, "summary", `${t.trades} (${rows.length})`), list);
   return details;
+}
+
+// Renders a paper copy of one lead trader's real closed positions (trading-lab CopyReplay).
+export function copySummary(report, t) {
+  const day = (value) => String(value || "—").slice(0, 10);
+  const quotes = report?.pricing === "quotes";
+  const lines = [
+    `${t.copyPeriod}: ${day(report?.period?.from)} — ${day(report?.period?.to)} · ${t.copied} ${report?.copied ?? "—"} ${t.of} ${report?.positions ?? "—"}`,
+    `${t.copyEquity}: ${formatAmount(report?.equity)} USDT (${formatPercent(report?.return)}) · PnL ${formatAmount(report?.net_pnl)}`,
+    `${t.copyFees}: ${formatAmount(report?.fees)} · ${t.costDrag}: ${formatAmount(report?.cost_drag)} (${t.withoutCosts}: ${formatAmount(report?.baseline_pnl)})`,
+    `${t.copyWins}: ${formatPercent(report?.win_rate).replace("+", "")} · ${t.drawdown}: ${formatPercent(report?.max_drawdown).replace("+", "")}`
+  ];
+  if (quotes && t.quoteDrag) {
+    lines[2] = `${t.copyFees}: ${formatAmount(report.fees)} USDT · ${t.quoteDrag}: ${formatAmount(report.cost_drag)} USDT (${t.leaderBaseline}: ${formatAmount(report.baseline_pnl)} USDT)`;
+  }
+  if (Number(report?.rejected) > 0) {
+    const reasons = Object.entries(t.reasons || {})
+      .filter(([key]) => report.rejections?.[key] > 0)
+      .map(([key, label]) => `${label}: ${report.rejections[key]}`);
+    lines.push([`${report.rejected} ${t.rejected}`, ...reasons].join(" · "));
+  }
+  if (quotes && t.delay && Number.isInteger(report.follower_delay_seconds)) {
+    const locale = t === COPY.uk ? "uk" : "en";
+    const seconds = new Intl.NumberFormat(locale, { style: "unit", unit: "second" }).format(report.follower_delay_seconds);
+    lines.push(`${t.delay}: ${seconds}`);
+  }
+  if (quotes && report.copied === 0 && t.noCopies) lines.unshift(t.noCopies);
+  lines.push(quotes ? (t.copyModelQuotes || t.copyModel) : t.copyModel);
+  return lines;
 }
 
 function copyControl(document, transport, t, trader, copyOptions) {
