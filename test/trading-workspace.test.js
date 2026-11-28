@@ -215,6 +215,9 @@ test("a running simulation shows indeterminate progress with elapsed time and cl
   clock += 3_400;
   intervals[0].callback();
   assert.equal(elapsed.textContent, "Минуло: 3 с");
+  clock += 122_000;
+  intervals[0].callback();
+  assert.equal(elapsed.textContent, "Минуло: 2 хв 5 с");
 
   release({ ...REPORT, pricing: "quotes", rejections: {} });
   await pending;

@@ -167,9 +167,13 @@ function copyProgress(document, t, locale, timers) {
   const elapsed = element(document, "p", null, "trading-progress-elapsed");
   // A ticking counter must not be re-announced every second by the surrounding live region.
   elapsed.setAttribute("aria-live", "off");
-  const seconds = new Intl.NumberFormat(String(locale).toLowerCase().startsWith("uk") ? "uk" : "en", { style: "unit", unit: "second" });
+  const language = String(locale).toLowerCase().startsWith("uk") ? "uk" : "en";
+  const seconds = new Intl.NumberFormat(language, { style: "unit", unit: "second" });
+  const minutes = new Intl.NumberFormat(language, { style: "unit", unit: "minute" });
+  // The simulation may run for minutes as a background job, so long waits read as "2 min 5 sec".
+  const format = (total) => (total >= 60 ? `${minutes.format(Math.floor(total / 60))} ${seconds.format(total % 60)}` : seconds.format(total));
   const started = timers.now();
-  const tick = () => { elapsed.textContent = `${t.elapsed}: ${seconds.format(Math.max(0, Math.floor((timers.now() - started) / 1000)))}`; };
+  const tick = () => { elapsed.textContent = `${t.elapsed}: ${format(Math.max(0, Math.floor((timers.now() - started) / 1000)))}`; };
   tick();
   const handle = timers.setInterval(tick, 1000);
   return { nodes: [bar, label, elapsed], stop: () => timers.clearInterval(handle) };
