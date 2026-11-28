@@ -31,7 +31,10 @@ jobs:
           docker run --detach --name market-webapp-production-ci --publish 127.0.0.1:1927:1927 market-webapp-production:ci
           trap 'docker rm --force market-webapp-production-ci >/dev/null' EXIT
           origin=http://127.0.0.1:1927
-          curl --retry 8 --retry-connrefused --fail --silent --show-error "$origin/health" | grep -qx ok
+          if ! curl --retry 8 --retry-all-errors --retry-delay 1 --max-time 2 --fail --silent "$origin/health" | grep -qx ok; then
+            docker logs market-webapp-production-ci
+            exit 1
+          fi
           test "$(curl --fail --silent --show-error "$origin/revision.txt")" = "$GITHUB_SHA"
           curl --fail --silent --show-error "$origin/$GITHUB_SHA/index.js" > "$RUNNER_TEMP/market-webapp-index.js"
           grep -q mountMarketApp "$RUNNER_TEMP/market-webapp-index.js"
