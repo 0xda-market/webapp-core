@@ -152,6 +152,18 @@ test("copy summary reports real-trade results honestly", () => {
   assert.equal(copySummary({ ...REPORT, rejected: 0 }, t).length, 5);
 });
 
+test("copy summary distinguishes public retrieval from replay selection", () => {
+  const t = { copyPeriod: "P", copied: "c", of: "of", copyEquity: "E", copyFees: "F", costDrag: "D", withoutCosts: "w", copyWins: "W", drawdown: "DD", rejected: "rej", copyModel: "model", historyRetrieved: "retrieved", historySelected: "selected", historyExcluded: "excluded", historyPeriod: "history period", historyCapped: "capped", historyExhausted: "exhausted", historyUnknown: "unknown", historyMissingQuotes: "missing quotes" };
+  const report = { ...REPORT, history_coverage: { retrieved: 300, selected: 5, excluded_by_selection: 295, pagination: "page_limit_reached", retrieved_period: { from: "2026-09-01", to: "2026-11-27" }, missing_fill_quotes: 2 } };
+  const lines = copySummary(report, t);
+  assert.ok(lines.includes("retrieved: 300 · selected: 5 · excluded: 295"));
+  assert.ok(lines.includes("history period: 2026-09-01 — 2026-11-27"));
+  assert.ok(lines.includes("capped"));
+  assert.ok(lines.includes("missing quotes: 2"));
+  assert.ok(copySummary(REPORT, t).includes("unknown"));
+  assert.ok(copySummary({ ...report, history_coverage: { ...report.history_coverage, pagination: "exhausted" } }, t).includes("exhausted"));
+});
+
 test("each ranked trader can be paper-copied with the form's capital and cost settings", async () => {
   const calls = [];
   const transport = {
