@@ -1,9 +1,13 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 # SPDX-License-Identifier: MIT
 name: Deploy development via infra
-run-name: Deploy Market WebApp ${{ inputs.request_id || github.sha }}
+run-name: Deploy Market WebApp ${{ inputs.request_id || github.event.workflow_run.head_sha || github.sha }}
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
   workflow_dispatch:
     inputs:
       request_id:
@@ -22,23 +26,35 @@ concurrency:
 
 jobs:
   package:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'master' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    env:
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     name: Require exact-head Full CI and publish immutable image
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
       image: ${{ steps.image.outputs.ref }}
+      revision: ${{ steps.image.outputs.revision }}
     steps:
       - name: Require master and successful push CI
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          test "$GITHUB_REF" = refs/heads/master || {
-            echo "::error::Development deployment only accepts master." >&2
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          master="$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq '.sha')"
+          test "$master" = "$RELEASE_SHA" || {
+            echo "::error::A newer master revision superseded this run."
             exit 1
           }
-          runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=100")"
-          jq -e --arg sha "$GITHUB_SHA" '
+          runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$RELEASE_SHA&per_page=100")"
+          jq -e --arg sha "$RELEASE_SHA" '
             [.workflow_runs[] | select(.head_sha == $sha
               and .head_branch == "master"
               and .path == ".github/workflows/ci.yml"
@@ -52,6 +68,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
 
       - name: Authenticate to GHCR
@@ -68,7 +85,7 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/0xda-market/webapp-core:development-${{ github.sha }}
+          tags: ghcr.io/0xda-market/webapp-core:development-${{ env.RELEASE_SHA }}
 
       - name: Export immutable image digest
         id: image
@@ -78,6 +95,7 @@ jobs:
           set -Eeuo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "ref=ghcr.io/0xda-market/webapp-core@$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "revision=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
 
   activate:
     name: Activate via infra and verify completion
@@ -90,8 +108,19 @@ jobs:
       INFRA_REPOSITORY: aiaiaiai-org/infra
       WORKLOAD: market-webapp-development
       IMAGE_REF: ${{ needs.package.outputs.image }}
+      RELEASE_SHA: ${{ needs.package.outputs.revision }}
       GH_TOKEN: ${{ secrets.INFRA_DEPLOY_TOKEN }}
     steps:
+      - name: Verify revision is still master before activation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          master="$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq '.sha')"
+          test "$master" = "$RELEASE_SHA" || {
+            echo "::error::A newer master revision superseded this run."
+            exit 1
+          }
       - name: Dispatch immutable image to infra
         run: |
           set -Eeuo pipefail
