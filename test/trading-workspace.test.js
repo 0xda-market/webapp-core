@@ -230,7 +230,7 @@ test("a report without trades shows no empty trade section", async () => {
 });
 
 test("copy summary distinguishes public retrieval from replay selection", () => {
-  const t = { copyPeriod: "P", copied: "c", of: "of", copyEquity: "E", copyFees: "F", costDrag: "D", withoutCosts: "w", copyWins: "W", drawdown: "DD", rejected: "rej", copyModel: "model", historyRetrieved: "retrieved", historySelected: "selected", historyExcluded: "excluded", historyPeriod: "history period", historyCapped: "capped", historyExhausted: "exhausted", historyUnknown: "unknown", historyMissingQuotes: "missing quotes" };
+  const t = { copyPeriod: "P", copied: "c", of: "of", copyEquity: "E", copyFees: "F", costDrag: "D", withoutCosts: "w", copyWins: "W", drawdown: "DD", rejected: "rej", copyModel: "model", historyRetrieved: "retrieved", historySelected: "selected", historyExcluded: "excluded", historyPeriod: "history period", historyCapped: "capped", historyExhausted: "exhausted", historyUnknown: "unknown", historyMissingQuotes: "missing quotes", historyNoCloseTime: "no close time", historyStalled: "stalled" };
   const report = { ...REPORT, history_coverage: { retrieved: 300, selected: 5, excluded_by_selection: 295, pagination: "page_limit_reached", retrieved_period: { from: "2026-09-01", to: "2026-11-27" }, missing_fill_quotes: 2 } };
   const lines = copySummary(report, t);
   assert.ok(lines.includes("retrieved: 300 · selected: 5 · excluded: 295"));
@@ -238,6 +238,10 @@ test("copy summary distinguishes public retrieval from replay selection", () => 
   assert.ok(lines.includes("capped"));
   assert.ok(lines.includes("missing quotes: 2"));
   assert.ok(copySummary(REPORT, t).includes("unknown"));
+  const partial = copySummary({ ...report, history_coverage: { ...report.history_coverage, pagination: "pagination_stalled", excluded_without_close_time: 1 } }, t);
+  assert.ok(partial.includes("stalled"));
+  assert.ok(partial.includes("no close time: 1"));
+  assert.ok(!lines.some(line => line.startsWith("no close time")));
   assert.ok(copySummary({ ...report, history_coverage: { ...report.history_coverage, pagination: "exhausted" } }, t).includes("exhausted"));
 });
 
