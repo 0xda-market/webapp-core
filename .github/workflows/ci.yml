@@ -24,3 +24,54 @@ jobs:
           node-version: 22
       - run: npm run check
       - run: npm test
+      - name: Verify the production module server
+        run: |
+          set -Eeuo pipefail
+          docker build --file deploy/Dockerfile.production --build-arg "RELEASE_SHA=$GITHUB_SHA" --tag market-webapp-production:ci .
+          docker run --detach --name market-webapp-production-ci --publish 127.0.0.1:1927:1927 market-webapp-production:ci
+          trap 'docker rm --force market-webapp-production-ci >/dev/null' EXIT
+          origin=http://127.0.0.1:1927
+          curl --retry 8 --retry-connrefused --fail --silent --show-error "$origin/health" | grep -qx ok
+          test "$(curl --fail --silent --show-error "$origin/revision.txt")" = "$GITHUB_SHA"
+          curl --fail --silent --show-error "$origin/$GITHUB_SHA/index.js" > "$RUNNER_TEMP/market-webapp-index.js"
+          grep -q mountMarketApp "$RUNNER_TEMP/market-webapp-index.js"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$origin/index.js")" = 404
+
+  publish-production:
+    name: Publish attested production WebApp
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/0xda-market/webapp-core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and publish versioned modules
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.production
+          platforms: linux/amd64
+          build-args: RELEASE_SHA=${{ github.sha }}
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true

@@ -169,28 +169,9 @@ Hosts must consume an immutable commit or released package version. Mutable defa
 
 ## Deployment
 
-`webapp-core` deploys to **development** after a successful push-triggered Full CI run on `master`.
-`.github/workflows/deploy-development.yml` also supports manual runs for the
-current `master` SHA with successful push CI. The workflow publishes an immutable
-`ghcr.io/0xda-market/webapp-core@sha256:…` image. This image is activated
-through the `market-webapp-development` workload in
-[`aiaiaiai-org/infra`](https://github.com/aiaiaiai-org/infra); the producer
-checks the exact infra run's activation/health result.
+`master` publishes an attested production image after CI, including an HTTP smoke check. Infra reconciles the image for `market-webapp-production` on `edge-dev-1`. The service advertises the deployed SHA at `/revision.txt` and serves the modules under that SHA. The production Telegram Mini App reads the revision and imports the modules from its own origin.
 
-The `development` GitHub Environment requires a single producer secret:
-`INFRA_DEPLOY_TOKEN` (fine-grained access to `aiaiaiai-org/infra`:
-**Contents: read/write** for `repository_dispatch`, **Actions: read** for
-workflow results/artifacts). VPS `SSH_*` settings belong to infra and
-are no longer read from this repository's deployment workflow.
-
-The private nginx service uses the canonical test port `1703` on `nilx-edge`
-and alias `market-webapp-development`. It does not add public ingress and is separate
-from the Telegram bot's imported shared UI. The Telegram Mini App deliberately
-pins a specific `webapp-core` commit in its host adapter; coordinate that pin
-before deploying a complete Market stack.
-
-The workflow uses the tested SHA and checks that it is still current before activation.
-Production activation is not available here.
+The legacy development deployment is available by manual workflow dispatch.
 
 ## Validation
 
