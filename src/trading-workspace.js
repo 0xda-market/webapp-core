@@ -13,6 +13,10 @@ const COPY = Object.freeze({
     capacity: "has free slots (copying availability unknown)", full: "no free slots", capacityUnknown: "free slots unknown", snapshot: "OKX snapshot", empty: "No traders match these filters.",
     methodology: "How to read the ranking", settings: "Paper simulation settings",
     sampleSize: "Up to 5 recent closed positions per trader.",
+    historyRetrieved: "Retrieved public closed positions", historySelected: "Selected for replay", historyExcluded: "Excluded by sample limit",
+    historyExhausted: "Public API pages exhausted; total trading history unknown.", historyCapped: "Public history retrieval hit the page limit; more positions may exist.",
+    historyUnknown: "History coverage unavailable; this is not a full trading-history result.", historyPeriod: "Retrieved period",
+    historyMissingQuotes: "Positions without fill quotes",
     quoteError: "Historical quote pricing could not be confirmed.",
     noCopies: "No positions executed in this simulation.", delay: "Follower delay",
     leaderBaseline: "at leader prices before costs", quoteDrag: "Gap vs. leader prices",
@@ -35,6 +39,10 @@ const COPY = Object.freeze({
     capacity: "є вільні місця (чи відкрите копіювання — невідомо)", full: "вільних місць немає", capacityUnknown: "наявність місць невідома", snapshot: "Знімок OKX", empty: "Немає трейдерів за цими фільтрами.",
     methodology: "Як читати рейтинг", settings: "Параметри симуляції",
     sampleSize: "До 5 останніх закритих позицій на трейдера.",
+    historyRetrieved: "Отримано публічних закритих позицій", historySelected: "Відібрано для симуляції", historyExcluded: "Поза вибіркою",
+    historyExhausted: "Сторінки публічного API вичерпано; повна історія трейдера невідома.", historyCapped: "Досягнуто ліміту сторінок; можуть існувати інші позиції.",
+    historyUnknown: "Покриття історії невідоме; це не результат за всю історію торгів.", historyPeriod: "Період отриманої історії",
+    historyMissingQuotes: "Позицій без котирувань виконання",
     quoteError: "Не вдалося підтвердити оцінку за історичними котируваннями.",
     noCopies: "У цій симуляції жодна позиція не виконана.", delay: "Затримка виконання",
     leaderBaseline: "за цінами лідера до витрат", quoteDrag: "Різниця з цінами лідера",
@@ -132,6 +140,17 @@ export function copySummary(report, t) {
     `${t.copyFees}: ${formatAmount(report?.fees)} · ${t.costDrag}: ${formatAmount(report?.cost_drag)} (${t.withoutCosts}: ${formatAmount(report?.baseline_pnl)})`,
     `${t.copyWins}: ${formatPercent(report?.win_rate).replace("+", "")} · ${t.drawdown}: ${formatPercent(report?.max_drawdown).replace("+", "")}`
   ];
+  if (t.historyUnknown) {
+    const history = report?.history_coverage;
+    if (history && Number.isInteger(history.retrieved) && Number.isInteger(history.selected)) {
+      lines.push(`${t.historyRetrieved}: ${history.retrieved} · ${t.historySelected}: ${history.selected} · ${t.historyExcluded}: ${history.excluded_by_selection ?? "—"}`);
+      lines.push(`${t.historyPeriod}: ${day(history.retrieved_period?.from)} — ${day(history.retrieved_period?.to)}`);
+      lines.push(history.pagination === "exhausted" ? t.historyExhausted : history.pagination === "page_limit_reached" ? t.historyCapped : t.historyUnknown);
+      if (Number.isInteger(history.missing_fill_quotes)) lines.push(`${t.historyMissingQuotes}: ${history.missing_fill_quotes}`);
+    } else {
+      lines.push(t.historyUnknown);
+    }
+  }
   if (quotes && t.quoteDrag) {
     lines[2] = `${t.copyFees}: ${formatAmount(report.fees)} USDT · ${t.quoteDrag}: ${formatAmount(report.cost_drag)} USDT (${t.leaderBaseline}: ${formatAmount(report.baseline_pnl)} USDT)`;
   }
