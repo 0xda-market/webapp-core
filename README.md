@@ -169,9 +169,9 @@ Hosts must consume an immutable commit or released package version. Mutable defa
 
 ## Deployment
 
-`webapp-core` has one **manual development deployment**, implemented by
-`.github/workflows/deploy-development.yml`. Its `master` SHA must have a successful
-push-triggered Full CI run before the workflow will publish an immutable
+`webapp-core` deploys to **development** after a successful push-triggered Full CI run on `master`.
+`.github/workflows/deploy-development.yml` also supports manual runs for the
+current `master` SHA with successful push CI. The workflow publishes an immutable
 `ghcr.io/0xda-market/webapp-core@sha256:…` image. This image is activated
 through the `market-webapp-development` workload in
 [`aiaiaiai-org/infra`](https://github.com/aiaiaiai-org/infra); the producer
@@ -189,8 +189,8 @@ from the Telegram bot's imported shared UI. The Telegram Mini App deliberately
 pins a specific `webapp-core` commit in its host adapter; coordinate that pin
 before deploying a complete Market stack.
 
-Deployment is never triggered by a PR, merge, or CI completion. Production
-activation is not available here.
+The workflow uses the tested SHA and checks that it is still current before activation.
+Production activation is not available here.
 
 ## Validation
 
