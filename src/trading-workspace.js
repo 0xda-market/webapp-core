@@ -3,14 +3,14 @@
 
 const COPY = Object.freeze({
   en: Object.freeze({
-    title: "Trading Lab", description: "Paper simulation only. No funds or exchange orders.",
+    title: "Trading", description: "Paper · no live orders",
     events: "Historical event stream (JSONL)", sample: "Load synthetic example",
     startingCash: "Initial USDT", tradeNotional: "Trade USDT", fee: "Fee (bps)",
     slippage: "Slippage (bps)", allocation: "Max allocation", submit: "Run simulation",
     pending: "Running simulation…", equity: "Paper equity", pnl: "Net PnL",
     realized: "Realized PnL", fills: "Fills", rejects: "Rejected", hint: "Every signal fills only on a later quote, never retrospectively.",
     leaders: "OKX lead traders", leadersHint: "Public OKX ranking for research. Past 90-day results are survivorship-biased and are not a recommendation to copy anyone.",
-    sort: "Sort by", minLeadDays: "Minimum track record", anyDays: "Any", dayForms: { one: "day", other: "days" }, load: "Load ranking", loading: "Loading ranking…",
+    sort: "Sort by", minLeadDays: "Minimum track record", anyDays: "Any", dayForms: { one: "day", other: "days" }, load: "Refresh", loading: "Loading ranking…",
     sorts: { pnl_ratio: "90-day return", pnl: "90-day PnL", win_ratio: "Win ratio", aum: "Assets under management", overview: "OKX overview" },
     ret90: "90-day return", pnl90: "90-day PnL", winRatio: "Win ratio", leadDays: "Leading for", copiers: "Copiers",
     capacity: "has free slots (copying availability unknown)", full: "no free slots", capacityUnknown: "free slots unknown", snapshot: "OKX snapshot", empty: "No traders match these filters.",
@@ -23,14 +23,14 @@ const COPY = Object.freeze({
     copyModelQuotes: "Historical market quotes after the leader signal and follower delay; no leverage, with fees and slippage. Paper only."
   }),
   uk: Object.freeze({
-    title: "Trading Lab", description: "Лише симуляція. Без реальних коштів чи угод на біржі.",
+    title: "Трейдинг", description: "Paper · без реальних ордерів",
     events: "Історичні події (JSONL)", sample: "Завантажити демонстраційний приклад",
     startingCash: "Стартові USDT", tradeNotional: "Обсяг угоди, USDT", fee: "Комісія (bps)",
     slippage: "Прослизання (bps)", allocation: "Макс. частка", submit: "Запустити симуляцію",
     pending: "Обчислення…", equity: "Умовний баланс", pnl: "Чистий PnL",
     realized: "Реалізований PnL", fills: "Виконано", rejects: "Відхилено", hint: "Сигнал виконується лише за наступною котировкою, не заднім числом.",
     leaders: "Лідери OKX", leadersHint: "Публічний рейтинг OKX для дослідження. Результати за 90 днів мають ефект виживання й не є порадою когось копіювати.",
-    sort: "Сортувати за", minLeadDays: "Мінімальний стаж", anyDays: "Будь-який", dayForms: { one: "день", few: "дні", many: "днів", other: "дня" }, load: "Завантажити рейтинг", loading: "Завантаження рейтингу…",
+    sort: "Сортувати за", minLeadDays: "Мінімальний стаж", anyDays: "Будь-який", dayForms: { one: "день", few: "дні", many: "днів", other: "дня" }, load: "Оновити", loading: "Завантаження рейтингу…",
     sorts: { pnl_ratio: "Дохідність за 90 днів", pnl: "PnL за 90 днів", win_ratio: "Частка прибуткових", aum: "Активи в управлінні", overview: "Огляд OKX" },
     ret90: "Дохідність за 90 днів", pnl90: "PnL за 90 днів", winRatio: "Частка прибуткових", leadDays: "Веде угоди", copiers: "Копіювальники",
     capacity: "є вільні місця (чи відкрите копіювання — невідомо)", full: "вільних місць немає", capacityUnknown: "наявність місць невідома", snapshot: "Знімок OKX", empty: "Немає трейдерів за цими фільтрами.",
@@ -167,7 +167,9 @@ function copyControl(document, transport, t, trader, copyOptions) {
 
 function mountLeaderboard(document, transport, t, locale, copyOptions) {
   const section = element(document, "section", null, "trading-leaders");
-  section.append(element(document, "h3", t.leaders), element(document, "p", t.leadersHint, "trading-hint"));
+  const heading = element(document, "h3", t.leaders);
+  heading.setAttribute("title", t.leadersHint);
+  section.append(heading);
   const form = element(document, "form", null, "trading-form");
   const select = (label, values, text) => {
     const field = element(document, "label", label);
@@ -184,7 +186,7 @@ function mountLeaderboard(document, transport, t, locale, copyOptions) {
   };
   const sort = select(t.sort, SORTS, (value) => t.sorts[value]);
   const minLeadDays = select(t.minLeadDays, LEAD_DAYS, (value) => (value ? formatDays(Number(value), locale) : t.anyDays));
-  const pricing = select(t.copyPricing, ["leader", "quotes"], (value) => t.copyModes[value]);
+  const pricing = { value: "quotes" };
   const submit = element(document, "button", t.load, "primary-action");
   submit.type = "submit";
   form.append(submit);
@@ -192,11 +194,11 @@ function mountLeaderboard(document, transport, t, locale, copyOptions) {
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
   const list = element(document, "ol", null, "trading-leader-list");
-  section.append(form, element(document, "p", t.copyModeHint, "trading-hint"), status, list);
+  section.append(form, status, list);
 
   let inFlight = false;
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  const refresh = async (event) => {
+    event?.preventDefault();
     if (inFlight) return;
     inFlight = true;
     submit.disabled = true;
@@ -229,7 +231,9 @@ function mountLeaderboard(document, transport, t, locale, copyOptions) {
       submit.disabled = false;
       inFlight = false;
     }
-  });
+  };
+  form.addEventListener("submit", refresh);
+  void refresh();
   return section;
 }
 
@@ -291,7 +295,7 @@ export function mountTradingWorkspace({ document, transport, locale = "en_US" })
   const copyOptions = () => Object.fromEntries(["starting_cash", "trade_notional", "fee_bps", "slippage_bps"]
     .map((key) => [key, inputs[key].value.trim()]));
   if (typeof transport.tradingLeaders === "function") root.append(mountLeaderboard(document, transport, t, locale, copyOptions));
-  root.append(form, status, result);
+  // Historical replay is retained for developer tooling, not mounted in the product UI.
 
   let inFlight = false;
   form.addEventListener("submit", async (event) => {
