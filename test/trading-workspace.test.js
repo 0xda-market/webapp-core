@@ -71,13 +71,12 @@ test("lead days use locale plural forms", () => {
 
 test("leaderboard is shown only when the transport supports it", () => {
   const replayOnly = mountTradingWorkspace({ document: fakeDocument, transport: { replayTrading() {} }, locale: "uk_UA" });
-  assert.ok(!walk(replayOnly.root).some((node) => node.className === "trading-leaders"));
+  assert.equal(replayOnly, null);
 });
 
 test("leaderboard renders ranked traders as text with honest capacity wording", async () => {
   const calls = [];
   const transport = {
-    replayTrading() {},
     async tradingLeaders(query) {
       calls.push(query);
       return {
@@ -96,10 +95,13 @@ test("leaderboard renders ranked traders as text with honest capacity wording", 
   const section = walk(root).find((node) => node.className === "trading-leaders");
   const form = section.children.find((node) => node.tagName === "FORM");
   const [sortSelect, daysSelect] = walk(form).filter((node) => node.tagName === "SELECT");
+  assert.equal(sortSelect.disabled, true);
+  await Promise.resolve();
+  assert.equal(sortSelect.disabled, false);
   sortSelect.value = "win_ratio";
   daysSelect.value = "90";
   await form.dispatch("submit");
-  assert.deepEqual(calls, [{ sort: "win_ratio", limit: "20", min_lead_days: "90" }]);
+  assert.deepEqual(calls, [leaderQuery(), { sort: "win_ratio", limit: "20", min_lead_days: "90" }]);
   const items = walk(section).filter((node) => node.className === "trading-leader");
   assert.equal(items.length, 3);
   const first = texts(items[0]).join(" | ");
@@ -122,7 +124,7 @@ test("leaderboard reports transport errors and allows a retry", async () => {
   const section = walk(root).find((node) => node.className === "trading-leaders");
   const form = section.children.find((node) => node.tagName === "FORM");
   const status = section.children.find((node) => node.className === "trading-status");
-  await form.dispatch("submit");
+  await Promise.resolve();
   assert.equal(status.textContent, "Trading Lab leaderboard is unavailable");
   fail = false;
   await form.dispatch("submit");
@@ -153,60 +155,55 @@ test("copy summary reports real-trade results honestly", () => {
 test("each ranked trader can be paper-copied with the form's capital and cost settings", async () => {
   const calls = [];
   const transport = {
-    replayTrading() {},
     async tradingLeaders() { return { data_version: "1", traders: [{ unique_code: "811846999954962957", nickname: "lead" }] }; },
-    async copyTrading(request) { calls.push(request); return REPORT; }
+    async copyTrading(request) { calls.push(request); return { ...REPORT, pricing: "quotes", follower_delay_seconds: 5, rejections: { no_quote: 43 } }; }
   };
   const { root } = mountTradingWorkspace({ document: fakeDocument, transport, locale: "uk_UA" });
   const section = walk(root).find((node) => node.className === "trading-leaders");
-  await section.children.find((node) => node.tagName === "FORM").dispatch("submit");
+  await Promise.resolve();
   const inputs = walk(root).filter((node) => node.tagName === "INPUT");
   inputs[0].value = " 500 ";
   inputs[1].value = "50";
+  inputs[2].value = "7,5";
+  inputs[3].value = "3";
   const button = walk(section).find((node) => node.className === "trading-copy-action");
   assert.equal(button.textContent, "Симулювати копіювання");
   await button.dispatch("click");
   assert.deepEqual(calls, [{ uniqueCode: "811846999954962957",
-    options: { starting_cash: "500", trade_notional: "50", fee_bps: "10", slippage_bps: "5", pricing: "leader", max_positions: "100" } }]);
+    options: { starting_cash: "500", trade_notional: "50", fee_bps: "7.5", slippage_bps: "3", pricing: "quotes", max_positions: "5" } }]);
   const output = texts(walk(section).find((node) => node.className === "trading-copy-result")).join(" | ");
   assert.match(output, /Капітал: 1143\.38 USDT \(\+14\.34%\)/);
-  assert.match(output, /Оптимістична оцінка/);
-  assert.match(output, /не є реально досяжною ціною копіювання/);
+  assert.match(output, /Історичні ринкові котирування/);
+  assert.match(output, /немає ринкової котировки: 43/);
+  assert.match(output, /Затримка виконання: 5/);
+  assert.match(output, /за цінами лідера до витрат/);
   assert.equal(button.disabled, false);
 });
 
-test("quote-priced copy remains explicitly opt-in and is bounded to five newest positions", async () => {
-  const calls = [];
+test("a response without confirmed quote pricing cannot display a paper return", async () => {
   const transport = {
-    replayTrading() {},
-    async tradingLeaders() { return { traders: [{ unique_code: "811846999954962957", nickname: "lead" }] }; },
-    async copyTrading(request) { calls.push(request); return { ...REPORT, pricing: "quotes" }; }
+    async tradingLeaders() { return { traders: [{ unique_code: "lead" }] }; },
+    async copyTrading() { return REPORT; }
   };
-  const { root } = mountTradingWorkspace({ document: fakeDocument, transport, locale: "uk_UA" });
-  const section = walk(root).find((node) => node.className === "trading-leaders");
-  const form = section.children.find((node) => node.tagName === "FORM");
-  const selectors = walk(form).filter((node) => node.tagName === "SELECT");
-  assert.equal(selectors[2].value, "leader", "optimistic quick preview is named as such");
-  selectors[2].value = "quotes";
-  await form.dispatch("submit");
-  await walk(section).find((node) => node.className === "trading-copy-action").dispatch("click");
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].options.pricing, "quotes");
-  assert.equal(calls[0].options.max_positions, "5");
-  assert.match(texts(section).join(" "), /ринкові котирування після сигналу|Історичні ринкові котирування/i);
+  const { root } = mountTradingWorkspace({ document: fakeDocument, transport });
+  await Promise.resolve();
+  assert.ok(!walk(root).some((node) => node.tagName === "TEXTAREA"));
+  await walk(root).find((node) => node.className === "trading-copy-action").dispatch("click");
+  const output = walk(root).find((node) => node.className === "trading-copy-result");
+  assert.deepEqual(texts(output), ["Historical quote pricing could not be confirmed."]);
 });
 
 test("copy button is absent without host support and shows transport errors", async () => {
   const withoutCopy = { replayTrading() {}, async tradingLeaders() { return { traders: [{ unique_code: "811846999954962957" }] }; } };
   const plain = mountTradingWorkspace({ document: fakeDocument, transport: withoutCopy, locale: "en_US" });
   const plainSection = walk(plain.root).find((node) => node.className === "trading-leaders");
-  await plainSection.children.find((node) => node.tagName === "FORM").dispatch("submit");
+  await Promise.resolve();
   assert.ok(!walk(plainSection).some((node) => node.className === "trading-copy-action"));
 
   const failing = { ...withoutCopy, async copyTrading() { throw new Error("Trading Lab copy replay is unavailable"); } };
   const { root } = mountTradingWorkspace({ document: fakeDocument, transport: failing, locale: "en_US" });
   const section = walk(root).find((node) => node.className === "trading-leaders");
-  await section.children.find((node) => node.tagName === "FORM").dispatch("submit");
+  await Promise.resolve();
   await walk(section).find((node) => node.className === "trading-copy-action").dispatch("click");
   assert.match(texts(walk(section).find((node) => node.className === "trading-copy-result")).join(" "), /unavailable/);
 });
