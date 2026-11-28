@@ -1,13 +1,9 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 # SPDX-License-Identifier: MIT
 name: Deploy development via infra
-run-name: Deploy Market WebApp ${{ inputs.request_id || github.event.workflow_run.head_sha || github.sha }}
+run-name: Deploy Market WebApp ${{ inputs.request_id || github.sha }}
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [master]
   workflow_dispatch:
     inputs:
       request_id:
@@ -26,15 +22,9 @@ concurrency:
 
 jobs:
   package:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'master' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.ref == 'refs/heads/master'
     env:
-      RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      RELEASE_SHA: ${{ github.sha }}
     name: Require exact-head Full CI and publish immutable image
     runs-on: ubuntu-latest
     timeout-minutes: 45
