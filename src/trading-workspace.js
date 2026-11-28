@@ -21,7 +21,7 @@ const COPY = Object.freeze({
     noCopies: "No positions executed in this simulation.", delay: "Follower delay",
     leaderBaseline: "at leader prices before costs", quoteDrag: "Gap vs. leader prices",
     reasons: { no_quote: "no market quote", insufficient_cash: "insufficient cash", exposure_cap: "exposure limit" },
-    copy: "Simulate copying", copying: "Copying real trades on paper…",
+    copy: "Simulate copying", copying: "Copying real trades on paper…", elapsed: "Elapsed",
     copyPeriod: "Period", copied: "copied", of: "of",
     copyEquity: "Equity", copyFees: "Fees", costDrag: "Lost to costs", withoutCosts: "without costs",
     copyWins: "Winning copies", drawdown: "Max drawdown", rejected: "rejected",
@@ -49,7 +49,7 @@ const COPY = Object.freeze({
     noCopies: "У цій симуляції жодна позиція не виконана.", delay: "Затримка виконання",
     leaderBaseline: "за цінами лідера до витрат", quoteDrag: "Різниця з цінами лідера",
     reasons: { no_quote: "немає ринкової котировки", insufficient_cash: "бракує коштів", exposure_cap: "ліміт експозиції" },
-    copy: "Симулювати копіювання", copying: "Копіюю реальні угоди на папері…",
+    copy: "Симулювати копіювання", copying: "Копіюю реальні угоди на папері…", elapsed: "Минуло",
     copyPeriod: "Період", copied: "скопійовано", of: "з",
     copyEquity: "Капітал", copyFees: "Комісії", costDrag: "Втрачено на витратах", withoutCosts: "без витрат",
     copyWins: "Прибуткових копій", drawdown: "Макс. просідання", rejected: "відхилено",
@@ -225,7 +225,35 @@ export function copySummary(report, t) {
   return lines;
 }
 
-function copyControl(document, transport, t, trader, copyOptions) {
+const SYSTEM_TIMERS = Object.freeze({
+  setInterval: (...args) => globalThis.setInterval(...args),
+  clearInterval: (...args) => globalThis.clearInterval(...args),
+  now: () => Date.now()
+});
+
+// Indeterminate progress for a request that reports no completion percentage: the browser's own
+// <progress> without a value plus the one fact the UI really knows, the time elapsed. It never
+// claims a stage or a percentage. Returns the nodes to show and a function that stops the clock.
+function copyProgress(document, t, locale, timers) {
+  const bar = element(document, "progress", null, "trading-progress-bar");
+  bar.setAttribute("aria-label", t.copying);
+  const label = element(document, "p", t.copying, "trading-progress-label");
+  const elapsed = element(document, "p", null, "trading-progress-elapsed");
+  // A ticking counter must not be re-announced every second by the surrounding live region.
+  elapsed.setAttribute("aria-live", "off");
+  const language = String(locale).toLowerCase().startsWith("uk") ? "uk" : "en";
+  const seconds = new Intl.NumberFormat(language, { style: "unit", unit: "second" });
+  const minutes = new Intl.NumberFormat(language, { style: "unit", unit: "minute" });
+  // The simulation may run for minutes as a background job, so long waits read as "2 min 5 sec".
+  const format = (total) => (total >= 60 ? `${minutes.format(Math.floor(total / 60))} ${seconds.format(total % 60)}` : seconds.format(total));
+  const started = timers.now();
+  const tick = () => { elapsed.textContent = `${t.elapsed}: ${format(Math.max(0, Math.floor((timers.now() - started) / 1000)))}`; };
+  tick();
+  const handle = timers.setInterval(tick, 1000);
+  return { nodes: [bar, label, elapsed], stop: () => timers.clearInterval(handle) };
+}
+
+function copyControl(document, transport, t, trader, copyOptions, locale, timers) {
   const box = element(document, "div", null, "trading-copy");
   const button = element(document, "button", t.copy, "trading-copy-action");
   button.type = "button";
@@ -237,7 +265,9 @@ function copyControl(document, transport, t, trader, copyOptions) {
     if (busy) return;
     busy = true;
     button.disabled = true;
-    output.replaceChildren(element(document, "p", t.copying));
+    const progress = copyProgress(document, t, locale, timers);
+    output.setAttribute("aria-busy", "true");
+    output.replaceChildren(...progress.nodes);
     try {
       const report = await transport.copyTrading({ uniqueCode: trader.unique_code, options: copyOptions() });
       if (report?.pricing !== "quotes") throw new Error(t.quoteError);
@@ -249,6 +279,8 @@ function copyControl(document, transport, t, trader, copyOptions) {
     } catch (error) {
       output.replaceChildren(element(document, "p", String(error?.message || error)));
     } finally {
+      progress.stop();
+      output.setAttribute("aria-busy", "false");
       button.disabled = false;
       busy = false;
     }
@@ -256,7 +288,7 @@ function copyControl(document, transport, t, trader, copyOptions) {
   return box;
 }
 
-function mountLeaderboard(document, transport, t, locale) {
+function mountLeaderboard(document, transport, t, locale, timers) {
   const section = element(document, "section", null, "trading-leaders");
   const heading = element(document, "h3", t.leaders);
   const methodology = element(document, "details");
@@ -335,7 +367,7 @@ function mountLeaderboard(document, transport, t, locale) {
           element(document, "p", `${t.copiers}: ${trader.copy_traders ?? "—"}/${trader.max_copy_traders ?? "—"} · ${capacityText(trader, t)}`)
         );
         if (supportsCopy && typeof trader.unique_code === "string" && trader.unique_code.trim()) {
-          item.append(copyControl(document, transport, t, trader, copyOptions));
+          item.append(copyControl(document, transport, t, trader, copyOptions, locale, timers));
         }
         list.append(item);
       }
@@ -360,7 +392,8 @@ function element(document, tag, label, className) {
   return node;
 }
 
-export function mountTradingWorkspace({ document, transport, locale = "en_US" }) {
+// `timers` ({ setInterval, clearInterval, now }) lets a host or a test supply its own clock.
+export function mountTradingWorkspace({ document, transport, locale = "en_US", timers = SYSTEM_TIMERS }) {
   if (!document?.createElement) throw new TypeError("document is required");
   if (typeof transport?.tradingLeaders !== "function") return null;
   const t = COPY[String(locale).toLowerCase().startsWith("uk") ? "uk" : "en"];
@@ -368,6 +401,6 @@ export function mountTradingWorkspace({ document, transport, locale = "en_US" })
   root.hidden = true;
   const header = element(document, "header", null, "trading-header");
   header.append(element(document, "h2", t.title), element(document, "p", t.description));
-  root.append(header, mountLeaderboard(document, transport, t, locale));
+  root.append(header, mountLeaderboard(document, transport, t, locale, timers));
   return { root };
 }
