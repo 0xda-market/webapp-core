@@ -16,7 +16,8 @@ const COPY = Object.freeze({
     historyRetrieved: "Retrieved public closed positions", historySelected: "Selected for replay", historyExcluded: "Excluded by sample limit",
     historyExhausted: "Public API pages exhausted; total trading history unknown.", historyCapped: "Public history retrieval hit the page limit; more positions may exist.",
     historyUnknown: "History coverage unavailable; this is not a full trading-history result.", historyPeriod: "Retrieved period",
-    historyMissingQuotes: "Positions without fill quotes",
+    historyMissingQuotes: "Positions without fill quotes", historyNoCloseTime: "Excluded: no confirmed closing time",
+    historyStalled: "OKX repeated a history page; more positions may exist.",
     quoteError: "Historical quote pricing could not be confirmed.",
     noCopies: "No positions executed in this simulation.", delay: "Follower delay",
     leaderBaseline: "at leader prices before costs", quoteDrag: "Gap vs. leader prices",
@@ -44,7 +45,8 @@ const COPY = Object.freeze({
     historyRetrieved: "Отримано публічних закритих позицій", historySelected: "Відібрано для симуляції", historyExcluded: "Поза вибіркою",
     historyExhausted: "Сторінки публічного API вичерпано; повна історія трейдера невідома.", historyCapped: "Досягнуто ліміту сторінок; можуть існувати інші позиції.",
     historyUnknown: "Покриття історії невідоме; це не результат за всю історію торгів.", historyPeriod: "Період отриманої історії",
-    historyMissingQuotes: "Позицій без котирувань виконання",
+    historyMissingQuotes: "Позицій без котирувань виконання", historyNoCloseTime: "Виключено: немає підтвердженого часу закриття",
+    historyStalled: "OKX повторив сторінку історії; можуть існувати інші позиції.",
     quoteError: "Не вдалося підтвердити оцінку за історичними котируваннями.",
     noCopies: "У цій симуляції жодна позиція не виконана.", delay: "Затримка виконання",
     leaderBaseline: "за цінами лідера до витрат", quoteDrag: "Різниця з цінами лідера",
@@ -200,7 +202,8 @@ export function copySummary(report, t) {
     if (history && Number.isInteger(history.retrieved) && Number.isInteger(history.selected)) {
       lines.push(`${t.historyRetrieved}: ${history.retrieved} · ${t.historySelected}: ${history.selected} · ${t.historyExcluded}: ${history.excluded_by_selection ?? "—"}`);
       lines.push(`${t.historyPeriod}: ${day(history.retrieved_period?.from)} — ${day(history.retrieved_period?.to)}`);
-      lines.push(history.pagination === "exhausted" ? t.historyExhausted : history.pagination === "page_limit_reached" ? t.historyCapped : t.historyUnknown);
+      lines.push(history.pagination === "exhausted" ? t.historyExhausted : history.pagination === "page_limit_reached" ? t.historyCapped : history.pagination === "pagination_stalled" ? (t.historyStalled || t.historyUnknown) : t.historyUnknown);
+      if (t.historyNoCloseTime && Number.isInteger(history.excluded_without_close_time) && history.excluded_without_close_time > 0) lines.push(`${t.historyNoCloseTime}: ${history.excluded_without_close_time}`);
       if (Number.isInteger(history.missing_fill_quotes)) lines.push(`${t.historyMissingQuotes}: ${history.missing_fill_quotes}`);
     } else {
       lines.push(t.historyUnknown);
