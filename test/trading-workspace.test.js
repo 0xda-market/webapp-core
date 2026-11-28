@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseReplayEvents, mountTradingWorkspace, leaderQuery, formatPercent, formatAmount, formatDays, copySummary } from "../src/trading-workspace.js";
+import { parseReplayEvents, mountTradingWorkspace, leaderQuery, formatPercent, formatAmount, formatDays, formatPrice, copySummary, copyTrades } from "../src/trading-workspace.js";
 import { FakeElement } from "./helpers.js";
 import { createBootstrapContext } from "../src/index.js";
 import { createI18n } from "../src/i18n.js";
@@ -150,6 +150,83 @@ test("copy summary reports real-trade results honestly", () => {
     "model"
   ]);
   assert.equal(copySummary({ ...REPORT, rejected: 0 }, t).length, 5);
+});
+
+const TRADES = [
+  { sub_position_id: "1", instrument: "BTC-USDT-SWAP", side: "long", entry_at: "2026-11-27T10:15:03.123Z", exit_at: "2026-11-27T12:40:00.000Z",
+    leader_entry: "91200", leader_exit: "92000.5", entry: "91245.6", exit: "91954.50025", liquidated: false, pnl: "0.46781234" },
+  { sub_position_id: "2", instrument: "PEPE-USDT-SWAP", side: "short", entry_at: "2026-11-27T13:00:00.000Z", exit_at: "2026-11-27T13:05:00.000Z",
+    leader_entry: "0.00001234", leader_exit: "0.00001300", entry: "0.00001233", exit: "0.00001305", liquidated: false, pnl: "-5.12" },
+  { sub_position_id: "3", instrument: "DOGE-USDT-SWAP", side: "long", entry_at: "bad", exit_at: null,
+    leader_entry: "0.2", leader_exit: "0.1", entry: "0.2", exit: "0", liquidated: true, pnl: "-100.1" }
+];
+
+test("prices keep up to eight decimals without float drift", () => {
+  assert.equal(formatPrice("91245.6"), "91245.6");
+  assert.equal(formatPrice("0.000012334"), "0.00001233");
+  assert.equal(formatPrice("0.000012335"), "0.00001234");
+  assert.equal(formatPrice("12.50000000"), "12.5");
+  assert.equal(formatPrice("1e3"), "—");
+  assert.equal(formatPrice(null), "—");
+});
+
+test("every copied trade is described with its own prices, times and result", () => {
+  const t = { long: "L", short: "S", tradeEntry: "In", tradeExit: "Out", leaderPrice: "lead", liquidated: "liq" };
+  const rows = copyTrades({ trades: TRADES }, t);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows[0], {
+    title: "BTC-USDT-SWAP · L",
+    entry: "In: 2026-11-27 10:15 UTC · 91245.6 (lead: 91200)",
+    exit: "Out: 2026-11-27 12:40 UTC · 91954.50025 (lead: 92000.5)",
+    pnl: "PnL: +0.47 USDT",
+    result: "gain"
+  });
+  assert.equal(rows[1].title, "PEPE-USDT-SWAP · S");
+  assert.equal(rows[1].entry, "In: 2026-11-27 13:00 UTC · 0.00001233 (lead: 0.00001234)");
+  assert.equal(rows[1].pnl, "PnL: −5.12 USDT");
+  assert.equal(rows[1].result, "loss");
+  assert.equal(rows[2].entry, "In: — · 0.2 (lead: 0.2)");
+  assert.equal(rows[2].exit, "Out: — · 0 (lead: 0.1)");
+  assert.equal(rows[2].pnl, "PnL: −100.1 USDT · liq");
+  assert.equal(rows[2].result, "loss");
+  assert.deepEqual(copyTrades({}, t), []);
+  assert.deepEqual(copyTrades({ trades: "nope" }, t), []);
+});
+
+test("the copy result lists each copied trade as text before the model note", async () => {
+  const transport = {
+    async tradingLeaders() { return { traders: [{ unique_code: "811846999954962957" }] }; },
+    async copyTrading() { return { ...REPORT, pricing: "quotes", rejections: {}, trades: [{ ...TRADES[0], instrument: "<b>x</b>" }, TRADES[1]] }; }
+  };
+  const { root } = mountTradingWorkspace({ document: fakeDocument, transport, locale: "uk_UA" });
+  await Promise.resolve();
+  await walk(root).find((node) => node.className === "trading-copy-action").dispatch("click");
+  const output = walk(root).find((node) => node.className === "trading-copy-result");
+  const details = output.children.find((node) => node.tagName === "DETAILS");
+  assert.ok(details, "trades are in an expandable section");
+  assert.equal(output.children.at(-1).tagName, "P");
+  assert.match(output.children.at(-1).textContent, /Історичні ринкові котирування/);
+  assert.equal(output.children.indexOf(details), output.children.length - 2);
+  assert.equal(details.children[0].tagName, "SUMMARY");
+  assert.equal(details.children[0].textContent, "Скопійовані угоди (2)");
+  const items = walk(details).filter((node) => node.className === "trading-trade");
+  assert.equal(items.length, 2);
+  assert.deepEqual(texts(items[0]), ["<b>x</b> · Лонг", "Вхід: 2026-11-27 10:15 UTC · 91245.6 (лідер: 91200)",
+    "Вихід: 2026-11-27 12:40 UTC · 91954.50025 (лідер: 92000.5)", "PnL: +0.47 USDT"]);
+  assert.match(texts(items[1]).join(" | "), /Шорт.*−5\.12 USDT/);
+  assert.equal(walk(items[0]).find((node) => node.className === "trading-trade-pnl is-gain").tagName, "P");
+  assert.ok(!walk(output).some((node) => "innerHTML" in node));
+});
+
+test("a report without trades shows no empty trade section", async () => {
+  const transport = {
+    async tradingLeaders() { return { traders: [{ unique_code: "811846999954962957" }] }; },
+    async copyTrading() { return { ...REPORT, pricing: "quotes", rejections: {} }; }
+  };
+  const { root } = mountTradingWorkspace({ document: fakeDocument, transport, locale: "en_US" });
+  await Promise.resolve();
+  await walk(root).find((node) => node.className === "trading-copy-action").dispatch("click");
+  assert.ok(!walk(root).some((node) => node.tagName === "DETAILS" && node.className === "trading-trades"));
 });
 
 test("copy summary distinguishes public retrieval from replay selection", () => {
