@@ -180,6 +180,67 @@ test("each ranked trader can be paper-copied with the form's capital and cost se
   assert.equal(button.disabled, false);
 });
 
+test("a running simulation shows indeterminate progress with elapsed time and clears it afterwards", async () => {
+  let release;
+  const transport = {
+    async tradingLeaders() { return { traders: [{ unique_code: "811846999954962957" }] }; },
+    copyTrading() { return new Promise((resolve) => { release = resolve; }); }
+  };
+  let clock = 1_000;
+  const intervals = [];
+  const cleared = [];
+  const timers = {
+    now: () => clock,
+    setInterval: (callback, ms) => { intervals.push({ callback, ms }); return intervals.length; },
+    clearInterval: (handle) => cleared.push(handle)
+  };
+  const { root } = mountTradingWorkspace({ document: fakeDocument, transport, locale: "uk_UA", timers });
+  await Promise.resolve();
+  const button = walk(root).find((node) => node.className === "trading-copy-action");
+  const output = walk(root).find((node) => node.className === "trading-copy-result");
+
+  const pending = button.dispatch("click");
+  const bar = walk(output).find((node) => node.tagName === "PROGRESS");
+  assert.ok(bar, "an indeterminate progress element is shown");
+  assert.ok(!("value" in bar && bar.value), "progress carries no invented percentage");
+  assert.equal(bar.attributes["aria-label"], "Копіюю реальні угоди на папері…");
+  assert.equal(output.attributes["aria-busy"], "true");
+  assert.equal(button.disabled, true);
+  const elapsed = walk(output).find((node) => node.className === "trading-progress-elapsed");
+  assert.equal(elapsed.attributes["aria-live"], "off");
+  assert.equal(elapsed.textContent, "Минуло: 0 с");
+  assert.equal(intervals.length, 1);
+  assert.equal(intervals[0].ms, 1000);
+
+  clock += 3_400;
+  intervals[0].callback();
+  assert.equal(elapsed.textContent, "Минуло: 3 с");
+
+  release({ ...REPORT, pricing: "quotes", rejections: {} });
+  await pending;
+  assert.deepEqual(cleared, [1]);
+  assert.ok(!walk(output).some((node) => node.tagName === "PROGRESS"));
+  assert.equal(output.attributes["aria-busy"], "false");
+  assert.equal(button.disabled, false);
+  assert.match(texts(output).join(" "), /Капітал: 1143\.38 USDT/);
+});
+
+test("progress stops and the error is shown when the simulation fails", async () => {
+  const transport = {
+    async tradingLeaders() { return { traders: [{ unique_code: "811846999954962957" }] }; },
+    async copyTrading() { throw new Error("boom"); }
+  };
+  const cleared = [];
+  const timers = { now: () => 0, setInterval: () => 7, clearInterval: (handle) => cleared.push(handle) };
+  const { root } = mountTradingWorkspace({ document: fakeDocument, transport, locale: "en_US", timers });
+  await Promise.resolve();
+  await walk(root).find((node) => node.className === "trading-copy-action").dispatch("click");
+  const output = walk(root).find((node) => node.className === "trading-copy-result");
+  assert.deepEqual(cleared, [7]);
+  assert.deepEqual(texts(output), ["boom"]);
+  assert.ok(!walk(output).some((node) => node.tagName === "PROGRESS"));
+});
+
 test("a response without confirmed quote pricing cannot display a paper return", async () => {
   const transport = {
     async tradingLeaders() { return { traders: [{ unique_code: "lead" }] }; },
