@@ -60,6 +60,8 @@ export function mountWorkspaceNavigation({
   sections,
   locale = "en_US",
   initialSection = "market",
+  centerHome = false,
+  onSelectionChange = () => {},
   selectionFeedback = () => {}
 }) {
   if (!document?.createElement) throw new TypeError("document is required");
@@ -69,6 +71,12 @@ export function mountWorkspaceNavigation({
   const allowed = new Set(workspaceSectionsForRole(session?.role));
   const entries = sections.filter((entry) => allowed.has(entry?.id) && entry?.root);
   if (entries.length === 0) throw new TypeError("at least one permitted workspace section is required");
+  const homeIndex = entries.findIndex((entry) => entry.id === "market");
+  const centered = centerHome && homeIndex !== -1;
+  if (centered) {
+    const [home] = entries.splice(homeIndex, 1);
+    entries.splice(Math.floor(entries.length / 2), 0, home);
+  }
 
   const root = element(document, "nav", {
     id: "workspace-navigation",
@@ -76,6 +84,8 @@ export function mountWorkspaceNavigation({
     role: "tablist",
     "aria-label": i18n.t("workspace.label")
   });
+  if (centered) root.setAttribute("data-workspace-layout", "center-home");
+  if (centered && entries.length === 1) root.hidden = true;
   const buttons = new Map();
   let activeSection = null;
 
@@ -86,7 +96,14 @@ export function mountWorkspaceNavigation({
     activeSection = next.id;
     for (const entry of entries) entry.root.hidden = entry.id !== activeSection;
     for (const [id, button] of buttons) button.setAttribute("aria-selected", String(id === activeSection));
-    if (feedback) selectionFeedback();
+    if (feedback) {
+      try {
+        onSelectionChange(activeSection);
+      } catch {
+        // Host persistence must never stop a tab from switching or its feedback.
+      }
+      selectionFeedback();
+    }
     return activeSection;
   }
 
@@ -98,7 +115,8 @@ export function mountWorkspaceNavigation({
   }
 
   (document.body || document.querySelector("main")).append(root);
-  const requestedInitial = entries.some((entry) => entry.id === initialSection) ? initialSection : entries[0].id;
+  const fallback = centered ? "market" : entries[0].id;
+  const requestedInitial = entries.some((entry) => entry.id === initialSection) ? initialSection : fallback;
   select(requestedInitial, { feedback: false });
 
   return {
