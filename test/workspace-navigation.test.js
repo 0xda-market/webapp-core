@@ -80,3 +80,29 @@ test("centered navigation hides the tab bar when only Home is permitted and moun
   assert.equal(navigation.root.hidden, true);
   assert.equal(home.root.hidden, false);
 });
+
+test("a failing selection callback does not stop the tab switch or its feedback", () => {
+  const document = marketDocument();
+  let feedback = 0;
+  const navigation = mountWorkspaceNavigation({
+    document, session: { role: "broker" }, centerHome: true,
+    sections: ["market", "trading", "listings"].map((id) => section(document, id)),
+    onSelectionChange: () => { throw new Error("storage is blocked"); },
+    selectionFeedback: () => { feedback += 1; }
+  });
+
+  navigation.root.children.at(-1).dispatch("click");
+
+  assert.equal(navigation.activeSection(), "listings");
+  assert.equal(feedback, 1);
+});
+
+test("a single permitted tab that is not Home keeps the tab bar visible", () => {
+  const document = marketDocument();
+  const navigation = mountWorkspaceNavigation({
+    document, session: { role: "broker" }, centerHome: true,
+    sections: [section(document, "trading")]
+  });
+
+  assert.equal(navigation.root.hidden, false);
+});

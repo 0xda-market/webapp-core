@@ -85,7 +85,7 @@ export function mountWorkspaceNavigation({
     "aria-label": i18n.t("workspace.label")
   });
   if (centered) root.setAttribute("data-workspace-layout", "center-home");
-  if (centerHome && entries.length === 1) root.hidden = true;
+  if (centered && entries.length === 1) root.hidden = true;
   const buttons = new Map();
   let activeSection = null;
 
@@ -97,7 +97,11 @@ export function mountWorkspaceNavigation({
     for (const entry of entries) entry.root.hidden = entry.id !== activeSection;
     for (const [id, button] of buttons) button.setAttribute("aria-selected", String(id === activeSection));
     if (feedback) {
-      onSelectionChange(activeSection);
+      try {
+        onSelectionChange(activeSection);
+      } catch {
+        // Host persistence must never stop a tab from switching or its feedback.
+      }
       selectionFeedback();
     }
     return activeSection;
