@@ -45,3 +45,38 @@ test("workspace tab keeps a custom label as its accessible name", () => {
   assert.equal(market.attributes["aria-label"], "Store");
   assert.equal(market.children[1].textContent, "Store");
 });
+
+test("centered navigation orders permitted tabs around Home and restores an available tab", () => {
+  for (const [role, order, saved, active] of [
+    ["client", ["market", "trading"], "admin", "market"],
+    ["broker", ["trading", "market", "listings"], "trading", "trading"],
+    ["admin", ["trading", "market", "listings", "admin"], null, "market"]
+  ]) {
+    const document = marketDocument();
+    const changes = [];
+    const sections = ["market", "trading", "listings", "admin"].map((id) => section(document, id));
+    const navigation = mountWorkspaceNavigation({
+      document, session: { role }, sections, initialSection: saved, centerHome: true,
+      onSelectionChange: (id) => changes.push(id)
+    });
+
+    assert.deepEqual(navigation.sections(), order);
+    assert.equal(navigation.root.attributes["data-workspace-layout"], "center-home");
+    assert.equal(navigation.activeSection(), active);
+    assert.deepEqual(changes, []);
+    navigation.root.children.at(-1).dispatch("click");
+    assert.deepEqual(changes, [order.at(-1)]);
+  }
+});
+
+test("centered navigation hides the tab bar when only Home is permitted and mounted", () => {
+  const document = marketDocument();
+  const home = section(document, "market");
+  const navigation = mountWorkspaceNavigation({
+    document, session: { role: "client" }, centerHome: true,
+    sections: [home, section(document, "admin")]
+  });
+
+  assert.equal(navigation.root.hidden, true);
+  assert.equal(home.root.hidden, false);
+});
